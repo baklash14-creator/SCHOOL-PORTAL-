@@ -1,0 +1,14 @@
+ID,Student no.,First name,Last name,Sex,Age,Department,Year,Email,Phone
+1,STU-2026-011,Zainab,Dumbuya,Female,22,Computer Science,4,zainab.dumbuya@school.example,+232 78 200011
+2,STU-2026-010,Alusine,Barrie,Male,23,Computer Science,4,alusine.barrie@school.example,+232 77 200010
+3,STU-2026-009,Hawa,Mansaray,Female,23,Computer Science,4,hawa.mansaray@school.example,+232 76 200009
+4,STU-2026-007,Isatu,Turay,Female,20,Computer Science,1,isatu.turay@school.example,+232 78 200007
+5,STU-2026-003,Fatmata,Conteh,Female,19,Computer Science,1,fatmata.conteh@school.example,+232 78 200003
+6,STU-2026-002,Mohamed,Sesay,Male,20,Computer Science,1,mohamed.sesay@school.example,+232 77 200002
+7,STU-2026-001,Aminata,Kamara,Female,19,Computer Science,1,aminata.kamara@school.example,+232 76 200001
+8,STU-2026-008,Samuel,Kargbo,Male,19,Mathematics,1,samuel.kargbo@school.example,+232 79 200008
+9,STU-2026-004,Ibrahim,Bangura,Male,20,Mathematics,2,ibrahim.bangura@school.example,+232 79 200004
+10,STU-2026-006,Abdul,Koroma,Male,20,Business Administration,2,abdul.koroma@school.example,+232 77 200006
+11,STU-2026-005,Mariama,Jalloh,Female,19,Business Administration,1,mariama.jalloh@school.example,+232 76 200005
+12,STU-2026-012,Joseph,Kanu,Male,20,Languages and Communication,2,joseph.kanu@school.example,+232 79 200012
+41,STU-2026-013,ABu bakarr,kamara,Female,0,Computer Science,1,abubakish81@gmail.com,08011666
