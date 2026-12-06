@@ -22,6 +22,8 @@ from PyQt6.QtGui import (
 )
 from PyQt6.QtWidgets import QDialog
 
+from app.gui.sounds import sounds
+
 LOGO_FILE = Path(__file__).resolve().parent / "assets" / "login_logo.png"
 
 LOAD_TIME = 2.5   # seconds until the bar is full
@@ -133,6 +135,7 @@ class SplashScreen(QDialog):
         self.update()
 
     def _spawn_burst(self) -> None:
+        sounds.play("ready")
         cx, cy = self.width() / 2, 150
         for _ in range(46):
             angle = random.uniform(0, 2 * math.pi)

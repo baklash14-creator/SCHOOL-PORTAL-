@@ -8,6 +8,7 @@ from __future__ import annotations
 import csv
 from dataclasses import dataclass
 
+from app.gui.export_bar import ExportBar
 from PyQt6.QtCore import QDate, Qt, pyqtSignal
 from PyQt6.QtGui import QKeySequence, QShortcut
 from PyQt6.QtWidgets import (
@@ -75,6 +76,7 @@ class FieldSpec:
 class CrudTab(QWidget):
     changed = pyqtSignal()    # data was added / updated / deleted
     status = pyqtSignal(str)  # message for the main window's status bar
+    activity = pyqtSignal(str, str)  # (action, details) for the activity log
 
     title = ""
     columns: tuple = ()
@@ -143,6 +145,9 @@ class CrudTab(QWidget):
         bottom = QHBoxLayout()
         bottom.addWidget(self._count, 1)
         bottom.addWidget(export_btn)
+        export_bar = ExportBar(self._export_data)
+        export_bar.exported.connect(self.status.emit)
+        bottom.addWidget(export_bar)
 
         left = QWidget()
         left_layout = QVBoxLayout(left)
@@ -343,6 +348,21 @@ class CrudTab(QWidget):
         self._update_buttons()
 
     # ------------------------------------------------------------------ CRUD
+    def _describe(self, item) -> str:
+        try:
+            text = item.describe() if hasattr(item, "describe") else str(item)
+        except Exception:  # noqa: BLE001
+            text = str(item)
+        return f"{self.title}: {text}"
+
+    def _export_data(self) -> dict:
+        return {
+            "title": self.title,
+            "subtitle": f"{len(self._visible_rows)} records",
+            "headers": ["ID", *self.columns],
+            "rows": [[str(v) for v in row] for row in self._visible_rows],
+        }
+
     def _warn(self, message: str) -> None:
         QMessageBox.warning(self, "Cannot save", message)
 
@@ -359,6 +379,7 @@ class CrudTab(QWidget):
             return
         self._clear_form()
         self.refresh()
+        self.activity.emit("Added", self._describe(item))
         self.changed.emit()
         self.status.emit(self.on_created(item))
 
@@ -380,6 +401,7 @@ class CrudTab(QWidget):
             return
         self._clear_form()
         self.refresh()
+        self.activity.emit("Updated", self._describe(item))
         self.changed.emit()
         self.status.emit(self.after_save(item))
 
@@ -395,6 +417,8 @@ class CrudTab(QWidget):
         )
         if answer != QMessageBox.StandardButton.Yes:
             return
+        old = _reg_get(self._manager, self._selected_id)
+        what = self._describe(old) if old is not None else f"{self.title}: record {self._selected_id}"
         try:
             if hasattr(self._manager, "delete"):
                 self._manager.delete(self._selected_id)
@@ -405,6 +429,7 @@ class CrudTab(QWidget):
             return
         self._clear_form()
         self.refresh()
+        self.activity.emit("Deleted", what)
         self.changed.emit()
         self.status.emit("Record deleted.")
 

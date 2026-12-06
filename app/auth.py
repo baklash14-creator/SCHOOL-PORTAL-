@@ -1,10 +1,11 @@
-"""OOP Authentication & Role-Based Access Control (Admin, Teacher, Student)."""
+﻿"""OOP Authentication & Role-Based Access Control (Admin, Teacher, Student)."""
 from __future__ import annotations
 
 import hashlib
 from dataclasses import dataclass
 from typing import Optional
 
+from app.activity import ActivityLog
 from app.database import Database, DatabaseError
 
 _SALT = "school_portal_dpg_2026_"
@@ -41,6 +42,7 @@ class AuthService:
 
     def __init__(self, db: Database) -> None:
         self._db = db
+        self.activity = ActivityLog(db)  # login history (sign-ins and failed attempts)
 
     def ensure_auth_table(self) -> None:
         """Auto-migrates portal_users if the user forgot to run 09_auth.sql manually."""
@@ -49,6 +51,18 @@ class AuthService:
             self._db.call(sql_path.read_text(encoding="utf-8"))
 
     def authenticate(self, username: str, password: str, expected_role: Optional[str] = None) -> UserSession:
+        """Check the credentials and write the attempt (success or failure) to the login history."""
+        clean = (username or "").strip()
+        try:
+            session = self._authenticate_core(username, password, expected_role)
+        except ValueError as exc:
+            if clean and password:
+                self.activity.record_login(clean, expected_role, False, str(exc))
+            raise
+        self.activity.record_login(session.username, session.role, True, "Signed in")
+        return session
+
+    def _authenticate_core(self, username: str, password: str, expected_role: Optional[str] = None) -> UserSession:
         clean_user = (username or "").strip()
         if not clean_user or not password:
             raise ValueError("Please enter both username and password.")
@@ -70,7 +84,7 @@ class AuthService:
         except DatabaseError as exc:
             if "portal_users" in str(exc):
                 self.ensure_auth_table()
-                return self.authenticate(username, password, expected_role)
+                return self._authenticate_core(username, password, expected_role)
             raise
 
         # Also allow students to log in with their email address if they used student_number in portal_users

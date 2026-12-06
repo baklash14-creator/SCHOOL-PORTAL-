@@ -47,7 +47,8 @@ from PyQt6.QtWidgets import (
 
 from app.auth import AuthService, UserSession
 from app.database import DatabaseError
-from app.gui.widgets import blend, fade_in
+from app.gui.sounds import sounds
+from app.gui.widgets import BackdropMixin, blend, fade_in
 
 
 LOGO_FILE = Path(__file__).resolve().parent / "assets" / "login_logo.png"
@@ -221,7 +222,7 @@ class RoleCombo(QComboBox):
         painter.drawPolyline(QPolygonF([QPointF(-6, -3), QPointF(0, 3), QPointF(6, -3)]))
 
 
-class LoginDialog(QDialog):
+class LoginDialog(BackdropMixin, QDialog):
     """Role-selecting login dialog with quick-fill demo credential helpers."""
 
     ROLE_HINTS = {
@@ -234,6 +235,7 @@ class LoginDialog(QDialog):
 
     def __init__(self, auth_service: AuthService, parent=None) -> None:
         super().__init__(parent)
+        self._init_backdrop(seed=3, fps=24)
         self._auth = auth_service
         self.session: UserSession | None = None
         self._selected_role = "Admin"
@@ -269,6 +271,8 @@ class LoginDialog(QDialog):
 
         # Role selector: a drop-down list
         role_wrap = QWidget()
+        role_wrap.setObjectName("RoleWrap")
+        role_wrap.setStyleSheet("QWidget#RoleWrap { background: transparent; }")
         role_layout = QVBoxLayout(role_wrap)
         role_layout.setContentsMargins(0, 0, 0, 0)
         role_layout.setSpacing(6)
@@ -335,6 +339,8 @@ class LoginDialog(QDialog):
 
         # Action buttons
         btn_wrap = QWidget()
+        btn_wrap.setObjectName("BtnWrap")
+        btn_wrap.setStyleSheet("QWidget#BtnWrap { background: transparent; }")
         btn_row = QHBoxLayout(btn_wrap)
         btn_row.setContentsMargins(0, 0, 0, 0)
         btn_row.setSpacing(10)
@@ -371,11 +377,17 @@ class LoginDialog(QDialog):
     def showEvent(self, event) -> None:
         super().showEvent(event)
         self._banner.start()
+        self._backdrop_start()
         self._play_entrance()
 
     def hideEvent(self, event) -> None:
         self._banner.stop()
+        self._backdrop_stop()
         super().hideEvent(event)
+
+    def paintEvent(self, event) -> None:
+        painter = QPainter(self)
+        self._paint_backdrop(painter)
 
     def _play_entrance(self) -> None:
         for group in self._groups:
@@ -499,6 +511,7 @@ class LoginDialog(QDialog):
             " border-radius: 8px; padding: 8px 12px; color: #fecaca; font-size: 9pt; }"
         )
         self._error.setText(message)
+        sounds.play("error")
         fade_in(self._error, 220)
         self._shake()
 
@@ -518,4 +531,5 @@ class LoginDialog(QDialog):
         except (ValueError, DatabaseError) as exc:
             self._show_error(str(exc))
             return
+        sounds.play("success")
         self.accept()

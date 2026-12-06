@@ -99,6 +99,12 @@ def _icon_paths(key: str) -> list[QPainterPath]:
             p = new()
             p.moveTo(9, y)
             p.lineTo(16, y)
+    elif key == "activity":  # a clock
+        new().addEllipse(QPointF(12, 12), 9, 9)
+        p = new()
+        p.moveTo(12, 7)
+        p.lineTo(12, 12)
+        p.lineTo(15.5, 14)
     else:  # "profile": an ID card
         new().addRoundedRect(QRectF(3, 5, 18, 14), 3, 3)
         new().addEllipse(QPointF(9, 10.5), 2.2, 2.2)

@@ -1,8 +1,8 @@
-"""Main window: modern header banner, role-aware Dashboard, profile pages, floating dock, and Switch User / Logout."""
+"""Main window: modern header banner, role-aware Dashboard, role-scoped tabs, and Switch User / Logout."""
 from __future__ import annotations
 
 from PyQt6.QtCore import QEasingCurve, QParallelAnimationGroup, QPoint, QPropertyAnimation, pyqtSignal
-from PyQt6.QtGui import QAction
+from PyQt6.QtGui import QAction, QKeySequence, QShortcut
 from PyQt6.QtWidgets import (
     QFrame,
     QGraphicsOpacityEffect,
@@ -16,11 +16,14 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from app.activity import ActivityLog
 from app.auth import UserSession
 from app.database import Database, DatabaseError
+from app.gui.activity_tab import ActivityTab
 from app.gui.dashboard_tab import DashboardTab
 from app.gui.dock import FloatingDock
 from app.gui.profiles import MyProfileTab, ProfilesTab
+from app.gui.sounds import sounds
 from app.gui.report_tab import ReportTab
 from app.gui.tabs import (
     CoursesTab,
@@ -31,6 +34,20 @@ from app.gui.tabs import (
     TeachersTab,
 )
 from app.services import services
+
+
+def _dock_icon(label: str) -> str:
+    """Pick the dock icon from the tab name."""
+    text = label.lower()
+    for word, icon in (
+        ("dashboard", "dashboard"), ("activity", "activity"), ("profile", "profile"), ("student", "students"),
+        ("teacher", "teachers"), ("department", "departments"), ("course", "courses"),
+        ("enroll", "enrollments"), ("result", "results"), ("transcript", "reports"),
+        ("report", "reports"),
+    ):
+        if word in text:
+            return icon
+    return "dashboard"
 
 
 class MainWindow(QMainWindow):
@@ -48,6 +65,8 @@ class MainWindow(QMainWindow):
         self.setWindowTitle(
             f"School Portal — {session.role} Portal ({session.display_name})"
         )
+
+        self._activity = ActivityLog(db) if db is not None else None
 
         # Top Modern Portal Header
         header = QFrame()
@@ -104,21 +123,22 @@ class MainWindow(QMainWindow):
         if session.is_admin:
             self._pages = [
                 (dashboard, "&Dashboard"),
-                (ProfilesTab(self._services, session), "&Profiles"),
                 (StudentsTab(self._services), "&Students"),
+                (ProfilesTab(self._services, session), "&Profiles"),
                 (TeachersTab(self._services), "&Teachers"),
                 (DepartmentsTab(self._services), "&Departments"),
                 (CoursesTab(self._services), "&Courses"),
                 (EnrollmentsTab(self._services), "&Enrollments"),
                 (ResultsTab(self._services), "Res&ults"),
                 (ReportTab(self._services), "&Reports"),
+                (ActivityTab(self._activity, session), "&Activity"),
             ]
 
         elif session.is_teacher:
             self._pages = [
                 (dashboard, "&Dashboard"),
-                (ProfilesTab(self._services, session), "&Profiles"),
                 (CoursesTab(self._services, session=session), "&Courses"),
+                (ProfilesTab(self._services, session), "&Profiles"),
                 (EnrollmentsTab(self._services, session=session), "&Enrollments"),
                 (ResultsTab(self._services, session=session), "Res&ults"),
                 (ReportTab(self._services, session=session), "&Reports"),
@@ -144,10 +164,27 @@ class MainWindow(QMainWindow):
 
         for page, label in self._pages:
             self._tabs.addTab(page, label)
-            page.status.connect(self.statusBar().showMessage)
+            page.status.connect(self._on_status)
+            if hasattr(page, "activity"):
+                page.activity.connect(self._log_activity)
 
         for page, _ in self._pages:
             page.changed.connect(self._refresh_pages)
+
+        # Floating bottom dock replaces the tab bar
+        try:
+            self._tabs.tabBar().hide()
+        except Exception:  # noqa: BLE001 - fall back to a zero-height tab bar
+            self._tabs.setStyleSheet("QTabBar::tab { height: 0px; width: 0px; margin: 0; padding: 0; }")
+        self._dock = FloatingDock()
+        for _page, label in self._pages:
+            clean = label.replace("&", "")
+            self._dock.add_item(clean[3:] if clean.startswith("My ") else clean, _dock_icon(clean))
+        self._dock.currentChanged.connect(self._tabs.setCurrentIndex)
+        self._tabs.currentChanged.connect(lambda index: self._dock.set_current(index))
+        for number in range(min(9, len(self._pages))):  # Ctrl+1 ... Ctrl+9 jump to a page
+            shortcut = QShortcut(QKeySequence(f"Ctrl+{number + 1}"), self)
+            shortcut.activated.connect(lambda n=number: self._tabs.setCurrentIndex(n))
 
         # Pages slide left / right when switching tabs
         self._dashboard = dashboard
@@ -156,10 +193,6 @@ class MainWindow(QMainWindow):
         self._page_anim_widget = None
         self._page_anim_end = None
         self._tabs.currentChanged.connect(self._animate_tab_change)
-
-        # Floating dock replaces the top tabs
-        self._tabs.tabBar().hide()
-        self._dock = self._build_dock()
 
         # Main Container
         container = QWidget()
@@ -185,28 +218,6 @@ class MainWindow(QMainWindow):
 
         self.reload_all()
 
-    def _build_dock(self) -> FloatingDock:
-        dock = FloatingDock()
-        icons = {
-            "dashboard": "dashboard",
-            "profile": "profile",
-            "student": "students",
-            "teacher": "teachers",
-            "department": "departments",
-            "course": "courses",
-            "enrollment": "enrollments",
-            "result": "results",
-            "report": "reports",
-            "transcript": "reports",
-        }
-        for _, label in self._pages:
-            text = label.replace("&", "")
-            icon = next((v for k, v in icons.items() if k in text.lower()), "profile")
-            dock.add_item(text, icon)
-        dock.currentChanged.connect(self._tabs.setCurrentIndex)
-        self._tabs.currentChanged.connect(dock.set_current)
-        return dock
-
     def _finish_page_animation(self) -> None:
         if self._page_group is not None:
             self._page_group.stop()
@@ -223,6 +234,7 @@ class MainWindow(QMainWindow):
         self._page_anim_widget = None
 
     def _animate_tab_change(self, index: int) -> None:
+        sounds.play("switch")
         direction = 1 if index > self._last_index else -1  # new page comes from the right / left
         self._last_index = index
         page = self._tabs.widget(index)
@@ -239,8 +251,7 @@ class MainWindow(QMainWindow):
         slide.setEndValue(end)
         slide.setEasingCurve(QEasingCurve.Type.OutCubic)
         group.addAnimation(slide)
-        # the dashboard and profile pages have their own fade-in of their parts
-        if page is not self._dashboard and not isinstance(page, (ProfilesTab, MyProfileTab)):
+        if page is not self._dashboard:  # the dashboard has its own fade-in of its parts
             effect = QGraphicsOpacityEffect(page)
             effect.setOpacity(0.0)
             page.setGraphicsEffect(effect)
@@ -262,7 +273,21 @@ class MainWindow(QMainWindow):
                 self._tabs.setCurrentIndex(i)
                 return
 
+    def _on_status(self, message: str) -> None:
+        self.statusBar().showMessage(message, 8000)
+        lower = message.lower()
+        if not any(word in lower for word in ("fail", "error", "cannot", "not ")):
+            sounds.play("success")
+        for prefix, action in (("Exported", "Export"), ("Photo saved", "Photo"), ("Transfer completed", "Transfer")):
+            if message.startswith(prefix) and prefix != "Transfer completed":  # transfers are logged by the report tab
+                self._log_activity(action, message)
+
+    def _log_activity(self, action: str, detail: str) -> None:
+        if self._activity is not None:
+            self._activity.record(self._session.username, self._session.role, action, detail)
+
     def _logout(self) -> None:
+        self._log_activity("Logout", "Signed out")
         self.logout_requested.emit()
         self.close()
 
@@ -285,6 +310,14 @@ class MainWindow(QMainWindow):
         file_menu.addAction(switch_action)
         file_menu.addSeparator()
         file_menu.addAction(quit_action)
+
+        view_menu = self.menuBar().addMenu("&View")
+        sound_action = QAction("&Sound effects", self)
+        sound_action.setCheckable(True)
+        sound_action.setChecked(sounds.enabled)
+        sound_action.setShortcut("Ctrl+M")
+        sound_action.toggled.connect(sounds.set_enabled)
+        view_menu.addAction(sound_action)
 
         if self._session.is_admin:
             email_menu = self.menuBar().addMenu("&Notifications")

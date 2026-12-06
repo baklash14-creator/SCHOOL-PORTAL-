@@ -42,13 +42,14 @@ from PyQt6.QtWidgets import (
 )
 
 from app.gui.dashboard_tab import BarChart
-from app.gui.profile_helpers import (
+from app.gui.export_bar import ExportBar
+from app.gui.widgets import (
     BackdropMixin,
     HoverButton,
+    blend,
     make_scroll_transparent,
     stagger_fade,
 )
-from app.gui.widgets import blend
 
 PHOTO_DIR = Path(__file__).resolve().parents[2] / "photos"
 GRADIENTS = [
@@ -582,6 +583,7 @@ class StudentProfileView(QWidget):
     """Large profile page: photo with GPA ring, four animated rings and a marks chart."""
 
     photo_changed = pyqtSignal(int)
+    message = pyqtSignal(str)  # for the status bar
 
     def __init__(self, can_edit_photo: bool = True, parent=None) -> None:
         super().__init__(parent)
@@ -619,14 +621,18 @@ class StudentProfileView(QWidget):
         text_col.addWidget(self._name)
         text_col.addWidget(self._meta)
         text_col.addWidget(self._contact)
+        row = QHBoxLayout()
+        row.setSpacing(10)
         if can_edit_photo:
             self._photo_btn = HoverButton("Change photo\u2026")
             self._photo_btn.clicked.connect(self._choose_photo)
-            row = QHBoxLayout()
             row.addWidget(self._photo_btn)
-            row.addStretch(1)
-            text_col.addSpacing(8)
-            text_col.addLayout(row)
+        transcript_export = ExportBar(self._transcript_data)
+        transcript_export.exported.connect(self.message.emit)
+        row.addWidget(transcript_export)
+        row.addStretch(1)
+        text_col.addSpacing(8)
+        text_col.addLayout(row)
         text_col.addStretch(1)
         h_layout.addLayout(text_col, 1)
         root.addWidget(self._header)
@@ -684,6 +690,20 @@ class StudentProfileView(QWidget):
         for gauge in self._gauges:
             gauge.replay()
         self._chart.replay(delay_ms=450)
+
+    def _transcript_data(self) -> dict:
+        info = self._info or {}
+        rows = [[str(r.get(key) if r.get(key) is not None else "-")
+                 for key in ("course_code", "course_title", "credit_hours", "status", "final_mark", "letter_grade")]
+                for r in info.get("rows", [])]
+        gpa = info.get("gpa")
+        return {
+            "title": f"Transcript - {info.get('name', 'student')}",
+            "subtitle": f"{info.get('number', '')}   |   {info.get('dept', '')}   |   GPA {gpa:.2f}" if gpa is not None
+            else f"{info.get('number', '')}   |   {info.get('dept', '')}",
+            "headers": ["Code", "Title", "Credits", "Status", "Final mark", "Grade"],
+            "rows": rows,
+        }
 
     def _choose_photo(self) -> None:
         if not self._info:
@@ -889,6 +909,7 @@ class ProfilesTab(BackdropMixin, QWidget):
             return
         dialog = StudentProfileDialog(info, can_edit_photo=self._session.is_admin, parent=self)
         dialog.view.photo_changed.connect(self._on_photo_changed)
+        dialog.view.message.connect(self.status.emit)
         dialog.exec()
 
     def _on_photo_changed(self, student_id: int) -> None:
@@ -913,6 +934,7 @@ class MyProfileTab(BackdropMixin, QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         self._view = StudentProfileView(can_edit_photo=True)
         self._view.photo_changed.connect(lambda _id: self.status.emit("Photo saved."))
+        self._view.message.connect(self.status.emit)
         layout.addWidget(self._view)
 
     def refresh(self) -> None:
