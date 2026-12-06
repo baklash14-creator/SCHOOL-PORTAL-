@@ -8,3 +8,9 @@ photos/
 __pycache__/
 *.pyc
 photos/
+
+.env
+__pycache__/
+*.bak
+app_backup/
+app/gui/assets/sounds/

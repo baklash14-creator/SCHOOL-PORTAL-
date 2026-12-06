@@ -1,7 +1,7 @@
 """Reports and tools tab: shows database views/functions and calls a stored procedure."""
 from __future__ import annotations
 
-from PyQt6.QtCore import pyqtSignal
+from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtWidgets import (
     QAbstractItemView,
     QComboBox,
@@ -17,6 +17,7 @@ from PyQt6.QtWidgets import (
 )
 
 from app.database import DatabaseError
+from app.gui.export_bar import ExportBar, table_data
 
 SUMMARY_COLUMNS = (
     ("code", "Code"),
@@ -77,6 +78,7 @@ def fill_table(table: QTableWidget, columns, rows) -> None:
 class ReportTab(QWidget):
     changed = pyqtSignal()  # the database changed through a stored procedure
     status = pyqtSignal(str)
+    activity = pyqtSignal(str, str)  # (action, details) for the activity log
     title = "Reports"
 
     def __init__(self, services, parent=None, *, session=None):
@@ -89,7 +91,11 @@ class ReportTab(QWidget):
         # --- course summary (database view v_course_summary)
         self._summary = make_table(SUMMARY_COLUMNS)
         summary_box = QGroupBox("Course summary (database view v_course_summary)")
-        QVBoxLayout(summary_box).addWidget(self._summary)
+        summary_layout = QVBoxLayout(summary_box)
+        summary_layout.addWidget(self._summary)
+        summary_export = ExportBar(lambda: self._table_export("Course summary", self._summary))
+        summary_export.exported.connect(self.status.emit)
+        summary_layout.addWidget(summary_export, 0, Qt.AlignmentFlag.AlignRight)
 
         # --- transcript (database functions fn_get_transcript / fn_student_gpa)
         self._student = QComboBox()
@@ -108,6 +114,9 @@ class ReportTab(QWidget):
         box_layout = QVBoxLayout(transcript_box)
         box_layout.addLayout(top)
         box_layout.addWidget(self._transcript)
+        transcript_export = ExportBar(self._transcript_export)
+        transcript_export.exported.connect(self.status.emit)
+        box_layout.addWidget(transcript_export, 0, Qt.AlignmentFlag.AlignRight)
 
         # --- transfer (stored procedure sp_transfer_student, all-or-nothing)
         # Only created and added to layout if user is an Admin
@@ -145,6 +154,19 @@ class ReportTab(QWidget):
         layout.addWidget(transcript_box, 3)
         if not self._session or self._session.is_admin:
             layout.addWidget(transfer_box)
+
+    def _table_export(self, title: str, table) -> dict:
+        headers, rows = table_data(table)
+        user = getattr(self._session, "username", "")
+        return {"title": title, "subtitle": f"Exported by {user}" if user else "", "headers": headers, "rows": rows}
+
+    def _transcript_export(self) -> dict:
+        if self._transcript.rowCount() == 0:
+            self._show_transcript()  # fill it first, so one click is enough
+        name = self._student.currentText() or "student"
+        data = self._table_export(f"Transcript - {name}", self._transcript)
+        data["subtitle"] = f"{name}   |   {self._gpa.text()}"
+        return data
 
     def refresh(self) -> None:
         all_students = _reg_all(getattr(self._services, "students", None))
@@ -217,5 +239,9 @@ class ReportTab(QWidget):
                 self, "Transfer failed - nothing was changed", str(exc)
             )
             return
+        self.activity.emit(
+            "Transfer",
+            f"{self._t_student.currentText()}: {self._t_from.currentText()} -> {self._t_to.currentText()}",
+        )
         self.status.emit("Transfer completed.")
         self.changed.emit()

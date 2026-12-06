@@ -37,7 +37,8 @@ from PyQt6.QtWidgets import (
 )
 
 from app.auth import UserSession
-from app.gui.widgets import HoverButton, PulseDot, blend
+from app.gui.export_bar import ExportBar, table_data
+from app.gui.widgets import BackdropMixin, HoverButton, PulseDot, blend, make_scroll_transparent
 
 
 def _resolve_registry(container):
@@ -588,7 +589,7 @@ class KpiCard(QFrame):
         self._count.start()
 
 
-class DashboardTab(QWidget):
+class DashboardTab(BackdropMixin, QWidget):
     """Role-adaptive overview dashboard with live KPI cards, summary tables, and quick actions."""
 
     status = pyqtSignal(str)
@@ -602,6 +603,7 @@ class DashboardTab(QWidget):
 
     def __init__(self, services, session: UserSession, parent=None) -> None:
         super().__init__(parent)
+        self._init_backdrop(seed=2, fps=20)
         self._services = services
         self._session = session
         self._cards: list[KpiCard] = []
@@ -623,6 +625,7 @@ class DashboardTab(QWidget):
         content = QWidget()
         content.setObjectName("DashboardContent")
         scroll.setWidget(content)
+        make_scroll_transparent(scroll, content)  # lets the moving background show through
         outer.addWidget(scroll)
         root = QVBoxLayout(content)
         root.setContentsMargins(18, 18, 18, 18)
@@ -731,6 +734,10 @@ class DashboardTab(QWidget):
         }[self._session.role]
         table_box = QGroupBox(table_title)
         t_layout = QVBoxLayout(table_box)
+        self._table_title = table_title
+        table_export = ExportBar(self._export_data)
+        table_export.exported.connect(self.status.emit)
+        t_layout.addWidget(table_export, 0, Qt.AlignmentFlag.AlignRight)
         self._table = QTableWidget(0, 6)
         self._table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self._table.setAlternatingRowColors(True)
@@ -777,6 +784,7 @@ class DashboardTab(QWidget):
     def showEvent(self, event) -> None:
         super().showEvent(event)
         self._live_dot.start()
+        self._backdrop_start()
         now = time.monotonic()
         if now - self._last_entrance > 1.0:  # ignore repeated show events
             self._last_entrance = now
@@ -784,7 +792,12 @@ class DashboardTab(QWidget):
 
     def hideEvent(self, event) -> None:
         self._live_dot.stop()  # no needless repainting while another tab is open
+        self._backdrop_stop()
         super().hideEvent(event)
+
+    def paintEvent(self, event) -> None:
+        painter = QPainter(self)
+        self._paint_backdrop(painter)
 
     def _play_entrance(self) -> None:
         for group in self._groups:
@@ -838,6 +851,11 @@ class DashboardTab(QWidget):
     def _on_rows_done(self) -> None:
         self._row_delegate.active = False
         self._table.viewport().update()
+
+    def _export_data(self) -> dict:
+        headers, rows = table_data(self._table)
+        return {"title": self._table_title, "subtitle": f"Exported by {self._session.username}",
+                "headers": headers, "rows": rows}
 
     def _fit_table_height(self) -> None:
         """Show every row (the page scrolls instead of the table)."""
